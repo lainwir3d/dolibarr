@@ -2108,12 +2108,17 @@ class Products extends DolibarrApi
 		return $this->_cleanObjectDatas($this->product);
 	}
 
+	// Warehouses whose stock is sellable through the shop apps: SR (2),
+	// the bonded SR-EFS (29), and the partnership placeholders VN974 (25),
+	// OSEZNATUREL (26) and SMOOS (30).
+	const SELLABLE_WAREHOUSES = array(2, 25, 26, 29, 30);
+
 	/**
 	 * Adjust the stock figures reported to the shop apps: sellable stock is
-	 * SR (warehouse 2) plus the bonded SR-EFS (warehouse 29), folded into
-	 * the SR entry so the apps gating on warehouse 2 allow ordering bonded
-	 * stock. Every other warehouse (in-transit 27, the OSEZNATUREL
-	 * placeholders 26, customer caves) is excluded from the API totals,
+	 * the sum of the sellable warehouses (see SELLABLE_WAREHOUSES) folded
+	 * into the SR entry so the apps gating on warehouse 2 allow ordering
+	 * bonded and partnership-placeholder stock. Every other warehouse
+	 * (in-transit 27, customer caves) is excluded from the API totals,
 	 * preserving the virtual-stock delta (stock_theorique - stock_reel).
 	 * The Dolibarr web UI is not affected: it reads Product::load_stock()
 	 * directly.
@@ -2128,11 +2133,10 @@ class Products extends DolibarrApi
 		}
 
 		$sellable = 0.0;
-		if (isset($product->stock_warehouse[2])) {
-			$sellable += (float) $product->stock_warehouse[2]->real;
-		}
-		if (isset($product->stock_warehouse[29])) {
-			$sellable += (float) $product->stock_warehouse[29]->real;
+		foreach (self::SELLABLE_WAREHOUSES as $warehouse_id) {
+			if (isset($product->stock_warehouse[$warehouse_id])) {
+				$sellable += (float) $product->stock_warehouse[$warehouse_id]->real;
+			}
 		}
 
 		// Exclude every other warehouse from the reported totals.
@@ -2142,16 +2146,19 @@ class Products extends DolibarrApi
 			$product->stock_theorique -= $adjust;
 		}
 
-		// Fold SR-EFS into the SR entry so the apps reading warehouse 2
-		// see the combined sellable stock.
-		if (isset($product->stock_warehouse[29])) {
+		// Fold the other sellable warehouses into the SR entry so the apps
+		// reading warehouse 2 see the combined sellable stock.
+		foreach (self::SELLABLE_WAREHOUSES as $warehouse_id) {
+			if ($warehouse_id == 2 || !isset($product->stock_warehouse[$warehouse_id])) {
+				continue;
+			}
 			if (isset($product->stock_warehouse[2])) {
-				$product->stock_warehouse[2]->real += $product->stock_warehouse[29]->real;
+				$product->stock_warehouse[2]->real += $product->stock_warehouse[$warehouse_id]->real;
 			} else {
 				$product->stock_warehouse[2] = new stdClass();
-				$product->stock_warehouse[2]->real = $product->stock_warehouse[29]->real;
+				$product->stock_warehouse[2]->real = $product->stock_warehouse[$warehouse_id]->real;
 			}
-			unset($product->stock_warehouse[29]);
+			unset($product->stock_warehouse[$warehouse_id]);
 		}
 	}
 }
